@@ -6100,6 +6100,8 @@ function useTmdbPresencePoster(
                   className={`segmented-btn ${activeView === 'youtube' ? 'active' : ''}`}
                   onClick={() => {
                     setCategoriesOpen(false);
+                    // Opening YouTube stops whatever is playing (live TV kept running behind the page).
+                    if (activeView !== 'youtube' && playing) void handleStopRaw();
                     setActiveView(activeView === 'youtube' ? 'none' : 'youtube');
                   }}
                   title="YouTube"

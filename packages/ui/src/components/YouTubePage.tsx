@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { VodPlayInfo } from '../types/media';
 import type { VodPlayerMode } from './vod/SplitPlayButton';
@@ -97,9 +97,12 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
   const [lastQuery, setLastQuery] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>(() => loadHistory());
 
+  // Only the newest request may fill the list; a slow earlier one (e.g. the 300-item subscriptions feed) is dropped when it lands.
+  const reqSeq = useRef(0);
   const search = useCallback(async (query: string) => {
     const term = query.trim();
     if (!term) return;
+    const my = ++reqSeq.current;
     setQ(term);
     setFeed(null);
     setLoading(true);
@@ -107,6 +110,7 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
     setLastQuery(term);
     try {
       const res = await invoke<YoutubeItem[]>('youtube_search', { query: term, limit: 40 });
+      if (my !== reqSeq.current) return;
       setItems(res);
       if (res.length === 0) setError('没有结果');
       setHistory((h) => {
@@ -115,11 +119,12 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
         return next;
       });
     } catch (e) {
+      if (my !== reqSeq.current) return;
       setItems([]);
       const msg = e instanceof Error ? e.message : String(e);
       setError(describeYtError(msg, '搜索失败'));
     } finally {
-      setLoading(false);
+      if (my === reqSeq.current) setLoading(false);
     }
   }, []);
 
@@ -140,23 +145,28 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
     }
   }, []);
   const openChannel = useCallback(async (c: YoutubeChannel) => {
+    const my = ++reqSeq.current;
     setChannel(c);
+    setItems([]);
     setLoading(true);
     setError(null);
     setLastQuery(c.title);
     try {
       const res = await invoke<YoutubeItem[]>('youtube_search', { query: `${c.url.replace(/\/$/, '')}/videos`, limit: 2000 });
+      if (my !== reqSeq.current) return;
       setItems(res);
       if (res.length === 0) setError('这个频道暂时没有视频');
     } catch (e) {
+      if (my !== reqSeq.current) return;
       setItems([]);
       const msg = e instanceof Error ? e.message : String(e);
       setError(describeYtError(msg, '加载频道失败'));
     } finally {
-      setLoading(false);
+      if (my === reqSeq.current) setLoading(false);
     }
   }, []);
   const loadFeed = useCallback(async (kind: string, quiet = false) => {
+    const my = ++reqSeq.current;
     setFeed(kind);
     setChannel(null);
     if (kind === ':ytsubs' && channels === null) void loadChannels();
@@ -173,9 +183,11 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
         if (!String(e1).includes('timed out')) throw e1;
         res = await invoke<YoutubeItem[]>('youtube_search', { query: kind, limit: lim });
       }
+      if (my !== reqSeq.current) return;
       setItems(res);
       if (res.length === 0 && !quiet) setError('这里暂时没有内容');
     } catch (e) {
+      if (my !== reqSeq.current) return;
       setItems([]);
       const msg = e instanceof Error ? e.message : String(e);
       if (msg.includes('NEEDLOGIN')) {
@@ -184,7 +196,7 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
         setError(describeYtError(msg, '加载失败'));
       }
     } finally {
-      setLoading(false);
+      if (my === reqSeq.current) setLoading(false);
     }
   }, [channels, loadChannels]);
   useEffect(() => { void loadFeed(':ytrec', true); }, []); // eslint-disable-line react-hooks/exhaustive-deps

@@ -151,6 +151,7 @@ import { toSubSourceLang, fromSubSourceLang } from './services/subsource';
 import { scrobbler } from './services/scrobbler';
 import { SkipIntroButton } from './components/SkipIntroButton';
 import { useSkipIntro } from './hooks/useSkipIntro';
+import { useManualSkip } from './hooks/useManualSkip';
 import { BackButtonOverlay } from './components/BackButtonOverlay';
 import { PlaybackDetailsModal } from './components/PlaybackDetailsModal';
 import { SourcePickerModal } from './components/SourcePickerModal';
@@ -4465,6 +4466,16 @@ function useTmdbPresencePoster(
     stremioEpisodeRef,
   });
 
+  // Manual per-series 跳过片头/片尾
+  const manualSkipNextRef = useRef<() => void>(() => {});
+  const manualSkip = useManualSkip({
+    vodInfo,
+    playing,
+    position,
+    duration,
+    onOutro: () => manualSkipNextRef.current(),
+  });
+
   // ==========================================================================
   // Handle Channel Navigation (Up/Down) - with Series Episode Support
   // ==========================================================================
@@ -4876,6 +4887,22 @@ function useTmdbPresencePoster(
       }
     }
   }, [currentChannels, currentChannel, handlePlayChannel, vodInfo, handlePlayVod, handleStop, setCategoryId, playJellyfinEpisode]);
+
+  // 片尾 → next episode (series) or next playlist item; never channel-zap
+  useEffect(() => {
+    manualSkipNextRef.current = () => {
+      if (vodInfo?.type === 'series' && vodInfo.seriesId && vodInfo.seasonNum && vodInfo.episodeNum) {
+        handleChannelDown();
+        return;
+      }
+      const st = useActivePlaylistStore.getState() as any;
+      if (st?.items?.length || st?.queue?.length) {
+        handlePlaylistNext();
+        return;
+      }
+      if (duration > 0) Bridge.seek(Math.max(0, duration - 0.5)).catch(() => {});
+    };
+  }, [vodInfo, handleChannelDown, handlePlaylistNext, duration]);
 
   // The channel the guide grid should highlight and scroll to. With
   // failoverKeepView, the row the user picked stays visually selected even
@@ -6637,6 +6664,12 @@ function useTmdbPresencePoster(
           onRemove={handleRemoveCustomGroupWidget}
           onClose={() => setGroupPickerOpen(false)}
         />
+      )}
+
+      {manualSkip.toast && (
+        <div style={{ position: 'fixed', top: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 9999, background: 'rgba(0,0,0,0.75)', color: '#fff', padding: '8px 16px', borderRadius: 8, fontSize: 14, pointerEvents: 'none' }}>
+          {manualSkip.toast}
+        </div>
       )}
 
       {/* Skip Intro Button */}

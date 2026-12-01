@@ -13,6 +13,7 @@ import { scheduleRecording, getDvrSettings, updatePlayingStream, detectScheduleC
 import { StalkerClient } from '@ynotv/local-adapter';
 import { useModal } from './Modal';
 import { type AspectRatioMode, getAspectRatioLabel, Bridge } from '../services/tauri-bridge';
+import { ManualSkipButton } from './ManualSkipButton';
 import { SourcePickerModal } from './SourcePickerModal';
 import type { StremioStream, StremioStreamBadge } from '../types/stremio';
 import type { VisualizerMode } from './AudioVisualizer';
@@ -967,6 +968,10 @@ export function NowPlayingBar({
                   </div>
                 )}
 
+                {isVod && (
+                  <ManualSkipButton vodInfo={vodInfo} position={position} duration={duration} btnClassName="npb-clean-btn" disabled={!canControl} />
+                )}
+
                 {channel && channel.stream_id !== 'vod' && !channel.stream_id?.startsWith('recording_') && (
                   <FavoriteButton
                     streamId={channel.stream_id}
@@ -1690,6 +1695,12 @@ export function NowPlayingBar({
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {isVod && (
+                <div className="npb-controls" style={{ position: 'relative' }}>
+                  <ManualSkipButton vodInfo={vodInfo} position={position} duration={duration} btnClassName="npb-btn" disabled={!canControl} />
                 </div>
               )}
 

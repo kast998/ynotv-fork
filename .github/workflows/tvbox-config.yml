@@ -1,7 +1,7 @@
 name: tvbox-config
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 20 * * *'  # daily, 04:17 Beijing
   workflow_dispatch:
   push:
     branches: [main]

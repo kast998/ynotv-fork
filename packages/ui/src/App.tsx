@@ -14,6 +14,7 @@ const REMOTE_LAYOUT_MAP: Record<string, LayoutMode> = {
   triple: 'bigbottom',
 };
 let hasStartupAutoSyncTriggered = false;
+import { dailyEpgHours } from './utils/dailyRefresh';
 import { invoke } from '@tauri-apps/api/core';
 import { jellyfinConfirmPlayback } from './services/jellyfin';
 import i18n, { translateNativeError } from './i18n';
@@ -5457,7 +5458,7 @@ function useTmdbPresencePoster(
           }
         }
 
-        const epgRefreshHours = settingsResult.data?.epgRefreshHours ?? 6;
+        const epgRefreshHours = dailyEpgHours(settingsResult.data?.epgRefreshHours);
         const vodRefreshHours = settingsResult.data?.vodRefreshHours ?? 24;
         // 0 = all at once (default), positive int = max parallel syncs
         const epgSyncConcurrency: number = settingsResult.data?.epgSyncConcurrency ?? 0;

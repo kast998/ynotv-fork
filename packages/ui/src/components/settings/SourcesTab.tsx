@@ -640,7 +640,7 @@ export function SourcesTab({
   editSourceId,
   epgSyncConcurrency = 0,
   vodRefreshHours = 24,
-  epgRefreshHours = 6,
+  epgRefreshHours = 24,
   onVodRefreshChange,
   onEpgRefreshChange,
   onEpgSyncConcurrencyChange,

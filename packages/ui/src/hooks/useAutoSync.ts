@@ -4,6 +4,7 @@ import { syncSource, syncVodForSource, isEpgStale, isVodStale, syncAllStaleGloba
 import { bulkOps } from '../services/bulk-ops';
 import { getCachedSettings } from '../services/settings-cache';
 import { pruneLogoCache } from '../services/logoCache';
+import { dailyEpgHours } from '../utils/dailyRefresh';
 import { useToastStore } from '../stores/toastStore';
 import { reportVodSyncFailures } from '../utils/vodSyncFailures';
 import {
@@ -113,7 +114,7 @@ export function useAutoSync(callbacks: AutoSyncSettings = {}) {
                 if (!result.data || result.data.length === 0) return;
 
                 const settingsResult = await getCachedSettings();
-                const epgRefreshHours = settingsResult.data?.epgRefreshHours ?? 6;
+                const epgRefreshHours = dailyEpgHours(settingsResult.data?.epgRefreshHours);
                 const vodRefreshHours = settingsResult.data?.vodRefreshHours ?? 24;
 
                 const enabledSources = result.data.filter((s: any) => s.enabled && !s.vod_only);
@@ -255,7 +256,7 @@ export function useAutoSync(callbacks: AutoSyncSettings = {}) {
                 if (!result.data || result.data.length === 0) return;
 
                 const settingsResult = await getCachedSettings();
-                const epgRefreshHours = settingsResult.data?.epgRefreshHours ?? 6;
+                const epgRefreshHours = dailyEpgHours(settingsResult.data?.epgRefreshHours);
                 const vodRefreshHours = settingsResult.data?.vodRefreshHours ?? 24;
                 const syncedSourceIds: string[] = [];
 

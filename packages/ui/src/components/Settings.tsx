@@ -423,7 +423,7 @@ export function Settings({
 
   // Refresh settings state
   const [vodRefreshHours, setVodRefreshHours] = useState(24);
-  const [epgRefreshHours, setEpgRefreshHours] = useState(6);
+  const [epgRefreshHours, setEpgRefreshHours] = useState(24);
   const [epgSyncConcurrency, setEpgSyncConcurrency] = useState(0);
 
   // Security state

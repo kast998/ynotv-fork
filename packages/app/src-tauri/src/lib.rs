@@ -2914,6 +2914,14 @@ async fn update_ytdlp() -> Result<YtdlpUpdateResult, String> {
     // Windows can't delete a running exe but can rename it, so move the old
     // copy aside first (cleaned up on the next update).
     let dest_old = dir.join(format!("{}.old", dest_name));
+    YTDLP_UPDATING.store(true, std::sync::atomic::Ordering::SeqCst);
+    struct SwapGuard;
+    impl Drop for SwapGuard {
+        fn drop(&mut self) {
+            YTDLP_UPDATING.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    let _swap = SwapGuard;
     let _ = tokio::fs::remove_file(&dest_old).await;
     if dest.exists() {
         if tokio::fs::remove_file(&dest).await.is_err() {
@@ -7341,7 +7349,8 @@ pub fn run() {
             // often). Runs in the background a few seconds after start-up; the
             // update only swaps the binary after the new one runs, so a failed
             // or offline check leaves the current copy untouched.
-            YTDLP_UPDATING.store(true, std::sync::atomic::Ordering::SeqCst);
+            // Playback no longer waits for the version check / download; only
+            // the few-ms binary swap inside update_ytdlp sets YTDLP_UPDATING.
             tauri::async_runtime::spawn(async move {
                 for attempt in 0..2 {
                     match update_ytdlp().await {
@@ -7357,7 +7366,6 @@ pub fn run() {
                         }
                     }
                 }
-                YTDLP_UPDATING.store(false, std::sync::atomic::Ordering::SeqCst);
             });
 
             // Run log cleanup based on user settings

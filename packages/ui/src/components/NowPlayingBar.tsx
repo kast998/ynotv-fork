@@ -920,7 +920,7 @@ export function NowPlayingBar({
                 )}
 
                 {canSkip && (
-                  <button className="npb-clean-sm-btn" onClick={() => skipBy(-10)} disabled={!canControl} title="快退 10 秒">
+                  <button className="npb-clean-sm-btn" onClick={() => skipBy(-30)} disabled={!canControl} title="快退 30 秒">
                     <SkipIcon dir={-1} />
                   </button>
                 )}
@@ -935,7 +935,7 @@ export function NowPlayingBar({
                 </button>
 
                 {canSkip && (
-                  <button className="npb-clean-sm-btn" onClick={() => skipBy(10)} disabled={!canControl} title="快进 10 秒">
+                  <button className="npb-clean-sm-btn" onClick={() => skipBy(30)} disabled={!canControl} title="快进 30 秒">
                     <SkipIcon dir={1} />
                   </button>
                 )}
@@ -2040,7 +2040,7 @@ function SkipIcon({ dir }: { dir: 1 | -1 }) {
       <path d="M20 12a8 8 0 1 1-2.3-5.7" />
       <path d="M20 4v4h-4" />
       <text x="12" y="15.5" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor" stroke="none"
-        style={dir < 0 ? { transform: 'scaleX(-1)', transformOrigin: '12px 12px' } : undefined}>10</text>
+        style={dir < 0 ? { transform: 'scaleX(-1)', transformOrigin: '12px 12px' } : undefined}>30</text>
     </svg>
   );
 }

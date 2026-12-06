@@ -208,6 +208,18 @@ export function NowPlayingBar({
   const [recordTitle, setRecordTitle] = useState('');
   const [isStopAndRecord, setIsStopAndRecord] = useState(false);
   const canControl = mpvReady && channel !== null;
+  // Fast-forward / rewind by a fixed step: VOD seeks inside the file, live seeks inside the timeshift (DVR) cache.
+  const tsSeekable = !isVod && !isCatchup && !!(timeshiftEnabled || timeshiftState?.nativeDash) && !!timeshiftState && timeshiftState.cachedDuration > 1;
+  const canSkip = !!onSeek && ((isVod && duration > 0) || tsSeekable);
+  const skipBy = useCallback((delta: number) => {
+    if (!onSeek) return;
+    if (tsSeekable && timeshiftState) {
+      const cur = timeshiftState.timePos;
+      onSeek(Math.min(Math.max(cur + delta, timeshiftState.cacheStart), timeshiftState.cacheEnd - 1));
+    } else if (isVod && duration > 0) {
+      onSeek(Math.min(Math.max(position + delta, 0), Math.max(duration - 1, 0)));
+    }
+  }, [onSeek, tsSeekable, timeshiftState, isVod, duration, position]);
   const currentProgram = useCurrentProgram(channel?.stream_id ?? null);
   const { showSuccess, showError, showConfirmThree, showPrompt, ModalComponent } = useModal();
 
@@ -907,6 +919,12 @@ export function NowPlayingBar({
                   </button>
                 )}
 
+                {canSkip && (
+                  <button className="npb-clean-sm-btn" onClick={() => skipBy(-10)} disabled={!canControl} title="快退 10 秒">
+                    <SkipIcon dir={-1} />
+                  </button>
+                )}
+
                 <button
                   className="npb-clean-play-btn"
                   onClick={onTogglePlay}
@@ -915,6 +933,12 @@ export function NowPlayingBar({
                 >
                   {playing ? <PauseIcon /> : <PlayIcon />}
                 </button>
+
+                {canSkip && (
+                  <button className="npb-clean-sm-btn" onClick={() => skipBy(10)} disabled={!canControl} title="快进 10 秒">
+                    <SkipIcon dir={1} />
+                  </button>
+                )}
 
                 {!isVod && !isCatchup && onReplayStream && (
                   <button
@@ -2005,6 +2029,18 @@ function FullscreenIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
       <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" />
+    </svg>
+  );
+}
+
+function SkipIcon({ dir }: { dir: 1 | -1 }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+      style={dir < 0 ? { transform: 'scaleX(-1)' } : undefined}>
+      <path d="M20 12a8 8 0 1 1-2.3-5.7" />
+      <path d="M20 4v4h-4" />
+      <text x="12" y="15.5" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor" stroke="none"
+        style={dir < 0 ? { transform: 'scaleX(-1)', transformOrigin: '12px 12px' } : undefined}>10</text>
     </svg>
   );
 }

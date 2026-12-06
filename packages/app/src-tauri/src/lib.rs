@@ -1605,12 +1605,12 @@ async fn youtube_js_runtime_args() -> Vec<String> {
     vec![]
 }
 
-async fn youtube_resolve_once(ytdl: &std::path::Path, url: &str, extra: &[String]) -> Result<String, String> {
+async fn youtube_resolve_once(ytdl: &std::path::Path, url: &str, extra: &[String], q: u32) -> Result<String, String> {
     let js = if extra.is_empty() { vec![] } else { youtube_js_runtime_args().await };
-    match youtube_resolve_run(ytdl, url, extra, &js).await {
+    match youtube_resolve_run(ytdl, url, extra, &js, q).await {
         // Older yt-dlp builds don't know --js-runtimes: retry without it.
         Err(e) if !js.is_empty() && (e.contains("no such option") || e.contains("js-runtimes")) => {
-            youtube_resolve_run(ytdl, url, extra, &[]).await
+            youtube_resolve_run(ytdl, url, extra, &[], q).await
                 .map_err(|e2| format!("{e2}（yt-dlp 版本过旧，请在设置里更新 yt-dlp）"))
         }
         r => r,
@@ -1626,7 +1626,22 @@ const YT_FMT_HLS: &str = "b[protocol^=m3u8][height<=1080]/b[protocol^=m3u8]/b[vc
 /// Use the plain DASH/progressive files instead, which start at 0:00.
 const YT_FMT_REPLAY: &str = "bv*[height<=1080][protocol^=http]+ba[protocol^=http]/b[protocol^=http][vcodec!=none][acodec!=none]/bv*[protocol^=http]+ba[protocol^=http]";
 
-async fn youtube_resolve_run(ytdl: &std::path::Path, url: &str, extra: &[String], js: &[String]) -> Result<String, String> {
+/// User-picked quality (q = max height, 9999 = highest): separate best video +
+/// audio first (YouTube's HLS/muxed formats often top out at 360p–720p), then
+/// muxed/HLS at that height, then anything.
+fn yt_fmt_quality(q: u32) -> String {
+    format!("bv*[height<={q}]+ba/b[height<={q}]/b[protocol^=m3u8][height<={q}]/bv*+ba/b")
+}
+
+async fn youtube_resolve_run(ytdl: &std::path::Path, url: &str, extra: &[String], js: &[String], q: u32) -> Result<String, String> {
+    if q > 0 {
+        let fq = yt_fmt_quality(q);
+        let (status, first) = youtube_resolve_fmt(ytdl, url, extra, js, &fq).await?;
+        // Replays of ended livestreams keep the proven HLS->VOD route below.
+        if status != "was_live" && status != "post_live" {
+            return Ok(first);
+        }
+    }
     let (status, first) = youtube_resolve_fmt(ytdl, url, extra, js, YT_FMT_HLS).await?;
     let replay = status == "was_live" || status == "post_live";
     let is_hls = first.contains("m3u8") || first.contains("hls_playlist") || first.contains("hls_variant");
@@ -1818,14 +1833,15 @@ async fn youtube_resolve_fmt(ytdl: &std::path::Path, url: &str, extra: &[String]
 /// mode), then a muxed progressive format. On a bot check it retries with
 /// cookies from a cookies.txt file or a signed-in browser.
 #[tauri::command]
-async fn youtube_resolve(url: String, cookies: Option<String>) -> Result<String, String> {
+async fn youtube_resolve(url: String, cookies: Option<String>, quality: Option<u32>) -> Result<String, String> {
+    let q = quality.unwrap_or(0);
     wait_ytdlp_update().await;
     let ytdl = find_ytdl_path().ok_or_else(|| "yt-dlp not found".to_string())?;
     let ytdl = std::path::PathBuf::from(ytdl);
     let mut first_err = String::new();
     let mut tried: Vec<String> = Vec::new();
     for extra in youtube_cookie_sources(cookies) {
-        match youtube_resolve_once(&ytdl, &url, &extra).await {
+        match youtube_resolve_once(&ytdl, &url, &extra, q).await {
             Ok(u) => return Ok(u),
             Err(e) => {
                 let bot = e.contains("not a bot") || e.contains("Sign in") || e.contains("cookies");

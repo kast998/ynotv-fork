@@ -210,6 +210,15 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
     try { localStorage.setItem('youtube-cookies', v); } catch { /* ignore */ }
   };
 
+  // 画质: max height for yt-dlp (9999 = 最高, 0 = 兼容 HLS 旧方式)
+  const [quality, setQuality] = useState<number>(() => {
+    try { const v = localStorage.getItem('youtube-quality'); return v == null ? 1080 : Number(v) || 0; } catch { return 1080; }
+  });
+  const changeQuality = (v: number) => {
+    setQuality(v);
+    try { localStorage.setItem('youtube-quality', String(v)); } catch { /* ignore */ }
+  };
+
   const [loginOpen, setLoginOpen] = useState(false);
   const [zhSubs, setZhSubs] = useState<boolean>(() => {
     try { return localStorage.getItem('youtube-zh-subs') !== 'off'; } catch { return true; }
@@ -264,7 +273,14 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
     try {
       // Resolve to a direct stream (HLS) so every player mode can open it,
       // instead of relying on mpv's ytdl hook.
-      const direct = await invoke<string>('youtube_resolve', { url: it.url, cookies });
+      let direct: string;
+      try {
+        direct = await invoke<string>('youtube_resolve', { url: it.url, cookies, quality });
+      } catch (e) {
+        if (!quality) throw e;
+        // Picked quality failed (e.g. formats blocked): fall back to the old HLS route.
+        direct = await invoke<string>('youtube_resolve', { url: it.url, cookies, quality: 0 });
+      }
       onPlay({
         url: direct,
         title: it.title,
@@ -279,7 +295,7 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
     } finally {
       setResolving(null);
     }
-  }, [onPlay, search, resolving, cookies]);
+  }, [onPlay, search, resolving, cookies, quality]);
 
   return (
     <div className="tvbox-page youtube-page">
@@ -314,6 +330,21 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
           <option value="chrome">Chrome</option>
           <option value="brave">Brave</option>
           <option value="none">不使用</option>
+        </select>
+        <select
+          className="tvbox-input"
+          style={{ maxWidth: 130, flex: '0 0 auto' }}
+          value={quality}
+          onChange={(e) => changeQuality(Number(e.target.value))}
+          title="播放画质（下一条视频生效）"
+        >
+          <option value={9999}>画质：最高</option>
+          <option value={2160}>画质：4K</option>
+          <option value={1440}>画质：1440p</option>
+          <option value={1080}>画质：1080p</option>
+          <option value={720}>画质：720p</option>
+          <option value={480}>画质：480p</option>
+          <option value={0}>画质：兼容</option>
         </select>
         <button className="tvbox-btn" type="submit" disabled={loading || !q.trim()}>
           {loading ? '搜索中…' : '搜索'}
@@ -439,7 +470,7 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
       </div>
       {!loading && items.length === 0 && !error && (
         <div className="tvbox-hint">
-          用内置 yt-dlp 搜索，点视频就用播放器打开（mpv 自动选最高画质）。国内网络需要系统代理。
+          用内置 yt-dlp 搜索，点视频就用播放器打开（画质可在搜索栏旁选择）。国内网络需要系统代理。
         </div>
       )}
     </div>

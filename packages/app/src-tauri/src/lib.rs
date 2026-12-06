@@ -1630,7 +1630,11 @@ const YT_FMT_REPLAY: &str = "bv*[height<=1080][protocol^=http]+ba[protocol^=http
 /// audio first (YouTube's HLS/muxed formats often top out at 360p–720p), then
 /// muxed/HLS at that height, then anything.
 fn yt_fmt_quality(q: u32) -> String {
-    format!("bv*[height<={q}]+ba/b[height<={q}]/b[protocol^=m3u8][height<={q}]/bv*+ba/b")
+    // Muxed HLS starts in ~1 s in mpv; separate DASH files (EDL) start much
+    // slower, so take HLS whenever it reaches the wanted height (HLS tops out
+    // at 1080p), and DASH only above that or when HLS is missing.
+    let lo = q.min(1080);
+    format!("b[protocol^=m3u8][height>={lo}][height<={q}]/bv*[height<={q}]+ba/b[height<={q}]/b[protocol^=m3u8]/bv*+ba/b")
 }
 
 async fn youtube_resolve_run(ytdl: &std::path::Path, url: &str, extra: &[String], js: &[String], q: u32) -> Result<String, String> {

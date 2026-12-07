@@ -2,8 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { VodPlayInfo } from '../types/media';
 import type { VodPlayerMode } from './vod/SplitPlayButton';
+import { Bridge } from '../services/tauri-bridge';
 import './TVBoxPage.css';
 import './YouTubePage.css';
+
+/** Bigger forward buffer for YouTube so 快进 / short forward seeks land in
+ *  already-downloaded data instead of waiting on a new request. */
+async function boostYoutubeBuffer() {
+  try {
+    await Bridge.setProperty('demuxer-readahead-secs', 120);
+    await Bridge.setProperty('cache-secs', 120);
+    const cur = Number(await Bridge.getProperty('demuxer-max-bytes').catch(() => 0)) || 0;
+    if (cur < 400 * 1024 * 1024) await Bridge.setProperty('demuxer-max-bytes', '400MiB');
+  } catch { /* player not ready; best effort */ }
+}
 
 /**
  * YouTube section: search (or paste a channel / playlist / video URL) through the
@@ -281,6 +293,8 @@ export function YouTubePage({ onPlay, onClose }: YouTubePageProps) {
         // Picked quality failed (e.g. formats blocked): fall back to the old HLS route.
         direct = await invoke<string>('youtube_resolve', { url: it.url, cookies, quality: 0 });
       }
+      void boostYoutubeBuffer();
+      setTimeout(() => { void boostYoutubeBuffer(); }, 2000);
       onPlay({
         url: direct,
         title: it.title,

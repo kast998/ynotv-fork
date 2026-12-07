@@ -515,6 +515,7 @@ export function NowPlayingBar({
   const previewCacheRef = useRef<Map<string, string>>(new Map());
   const previewSrcRef = useRef<{ path: string; ua?: string; ref?: string; headers?: string[] } | null>(null);
   const previewReqRef = useRef(0);
+  const previewPauseUntilRef = useRef(0);
   const tsPreview = !isVod && !isCatchup && !!timeshiftEnabled && !timeshiftState?.nativeDash && !!timeshiftState && timeshiftState.cachedDuration > 1;
   useEffect(() => {
     if (!isHovering || isDragging || (!(isVod && duration > 0) && !tsPreview)) {
@@ -524,6 +525,7 @@ export function NowPlayingBar({
     const bucket = Math.max(0, Math.round(hoverPosition / 5) * 5);
     const req = ++previewReqRef.current;
     const timer = setTimeout(async () => {
+      if (Date.now() < previewPauseUntilRef.current) return;
       try {
         if (tsPreview) {
           const key = `ts|${bucket}`;
@@ -608,6 +610,10 @@ export function NowPlayingBar({
       suppressSeekClickRef.current = false;
       return;
     }
+    // A seek needs the bandwidth: drop any hover-preview grab and pause previews briefly.
+    previewReqRef.current++;
+    previewPauseUntilRef.current = Date.now() + 4000;
+    invoke('seek_preview_cancel').catch(() => {});
     const isLiveCatchup = !isVod && !isCatchup && currentProgram && (Boolean(channel?.tv_archive) || channel?.tv_archive === 1);
     const hasTimeshift = !isVod && !isCatchup && (timeshiftEnabled || timeshiftState?.nativeDash) && timeshiftState && timeshiftState.cachedDuration > 1;
 

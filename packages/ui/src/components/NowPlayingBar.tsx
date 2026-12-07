@@ -515,8 +515,9 @@ export function NowPlayingBar({
   const previewCacheRef = useRef<Map<string, string>>(new Map());
   const previewSrcRef = useRef<{ path: string; ua?: string; ref?: string; headers?: string[] } | null>(null);
   const previewReqRef = useRef(0);
+  const tsPreview = !isVod && !isCatchup && !!timeshiftEnabled && !timeshiftState?.nativeDash && !!timeshiftState && timeshiftState.cachedDuration > 1;
   useEffect(() => {
-    if (!isHovering || !isVod || isDragging || duration <= 0) {
+    if (!isHovering || isDragging || (!(isVod && duration > 0) && !tsPreview)) {
       if (!isHovering) setPreviewImg(null);
       return;
     }
@@ -524,6 +525,16 @@ export function NowPlayingBar({
     const req = ++previewReqRef.current;
     const timer = setTimeout(async () => {
       try {
+        if (tsPreview) {
+          const key = `ts|${bucket}`;
+          const hit = previewCacheRef.current.get(key);
+          if (hit) { if (req === previewReqRef.current) setPreviewImg(hit); return; }
+          const img = await invoke<string>('seek_preview_cache', { t: bucket });
+          if (previewCacheRef.current.size > 200) previewCacheRef.current.clear();
+          previewCacheRef.current.set(key, img);
+          if (req === previewReqRef.current) setPreviewImg(img);
+          return;
+        }
         if (!previewSrcRef.current) {
           const props: any = await Bridge.getProperties(['path', 'user-agent', 'referrer', 'http-header-fields']).catch(() => ({}));
           const path = typeof props?.path === 'string' ? props.path : '';
@@ -549,11 +560,11 @@ export function NowPlayingBar({
       } catch {
         /* no preview for this source */
       }
-    }, 250);
+    }, tsPreview ? 300 : 250);
     return () => clearTimeout(timer);
-  }, [isHovering, isVod, isDragging, hoverPosition, duration]);
+  }, [isHovering, isVod, isDragging, hoverPosition, duration, tsPreview]);
   // Re-read mpv's path each time the pointer enters the bar (the file may have changed).
-  useEffect(() => { if (isHovering) { previewSrcRef.current = null; setPreviewImg(null); } }, [isHovering]);
+  useEffect(() => { if (isHovering) { previewSrcRef.current = null; previewCacheRef.current.clear(); setPreviewImg(null); } }, [isHovering]);
 
   useEffect(() => {
     if (!currentProgram) {
@@ -849,7 +860,7 @@ export function NowPlayingBar({
                           : (hoverPosition / (duration || 1)) * 100}%`
                       }}
                     >
-                      {isVod && previewImg && <img className="npb-seek-preview" src={previewImg} alt="" />}
+                      {previewImg && <img className="npb-seek-preview" src={previewImg} alt="" />}
                       {!isVod && !isCatchup && (timeshiftEnabled || timeshiftState?.nativeDash) && timeshiftState && timeshiftState.cachedDuration > 1 ? dvrClock(timeshiftState, hoverPosition) : formatTime(hoverPosition)}
                     </div>
                   )}
@@ -1363,7 +1374,7 @@ export function NowPlayingBar({
                         className="npb-time-tooltip"
                         style={{ left: `${(hoverPosition / duration) * 100}%` }}
                       >
-                        {isVod && previewImg && <img className="npb-seek-preview" src={previewImg} alt="" />}
+                        {previewImg && <img className="npb-seek-preview" src={previewImg} alt="" />}
                         {formatTime(hoverPosition)}
                       </div>
                     )}
@@ -1429,6 +1440,7 @@ export function NowPlayingBar({
                                   className="npb-time-tooltip"
                                   style={{ left: `${((hoverPosition - cacheStart) / cachedDuration) * 100}%` }}
                                 >
+                                  {previewImg && <img className="npb-seek-preview" src={previewImg} alt="" />}
                                   {dvrClock(timeshiftState, hoverPosition)}
                                 </div>
                               )}

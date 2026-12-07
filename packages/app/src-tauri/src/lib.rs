@@ -1976,6 +1976,53 @@ async fn seek_preview(
     ))
 }
 
+static SEEK_PREVIEW_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Live timeshift preview: the past only exists in mpv's demuxer cache, so
+/// dump ~2s of it around `t` to a temp file and grab a frame from that.
+#[tauri::command]
+async fn seek_preview_cache(app: tauri::AppHandle, t: f64) -> Result<String, String> {
+    let n = SEEK_PREVIEW_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 8;
+    let file = std::env::temp_dir().join(format!("ynotv-seekprev-{n}.mkv"));
+    let _ = std::fs::remove_file(&file);
+    let fs = file.to_string_lossy().to_string();
+    let a = format!("{:.3}", t.max(0.0));
+    let b = format!("{:.3}", t.max(0.0) + 2.0);
+    #[cfg(target_os = "windows")]
+    let use_core = get_player_engine(&app).await == PlayerEngine::LibMpv;
+    #[cfg(not(target_os = "windows"))]
+    let use_core = true;
+    if use_core {
+        let state = app.state::<crate::mpv_core::MpvCoreState>();
+        let mpv = { state.mpv.lock().unwrap().clone() };
+        let mpv = mpv.ok_or_else(|| "mpv not running".to_string())?;
+        mpv.command("dump-cache", &[&a, &b, &fs])
+            .map_err(|e| format!("dump-cache: {:?}", e))?;
+    } else {
+        #[cfg(target_os = "windows")]
+        {
+            mpv_windows::send_command(&app, "dump-cache", vec![serde_json::json!(a), serde_json::json!(b), serde_json::json!(fs)]).await?;
+        }
+    }
+    // dump-cache may finish writing a moment after the command returns.
+    let mut ok = false;
+    for _ in 0..20 {
+        if std::fs::metadata(&file).map(|m| m.len() > 2000).unwrap_or(false) {
+            ok = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    if !ok {
+        let _ = std::fs::remove_file(&file);
+        return Err("not cached".into());
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let r = seek_preview(app, fs, 0.0, None, None, None).await;
+    let _ = std::fs::remove_file(&file);
+    r
+}
+
 /// Download Chinese subtitles for a YouTube video: the uploader's own Chinese
 /// track when there is one, otherwise YouTube's machine translation of the
 /// captions (auto-translate). Returns the local .vtt path, or Err when the
@@ -7807,6 +7854,7 @@ pub fn run() {
             youtube_resolve,
             youtube_subtitles,
             seek_preview,
+            seek_preview_cache,
             youtube_login_open,
             youtube_login_save,
             update_ytdlp,

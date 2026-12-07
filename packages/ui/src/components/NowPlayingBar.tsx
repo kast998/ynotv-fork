@@ -510,6 +510,51 @@ export function NowPlayingBar({
   const [hoverPosition, setHoverPosition] = useState(0);
   const progressBarRef = useRef<HTMLDivElement>(null);
 
+  // Seek-bar hover preview (VOD): ffmpeg grabs a small frame at the hovered time.
+  const [previewImg, setPreviewImg] = useState<string | null>(null);
+  const previewCacheRef = useRef<Map<string, string>>(new Map());
+  const previewSrcRef = useRef<{ path: string; ua?: string; ref?: string; headers?: string[] } | null>(null);
+  const previewReqRef = useRef(0);
+  useEffect(() => {
+    if (!isHovering || !isVod || isDragging || duration <= 0) {
+      if (!isHovering) setPreviewImg(null);
+      return;
+    }
+    const bucket = Math.max(0, Math.round(hoverPosition / 5) * 5);
+    const req = ++previewReqRef.current;
+    const timer = setTimeout(async () => {
+      try {
+        if (!previewSrcRef.current) {
+          const props: any = await Bridge.getProperties(['path', 'user-agent', 'referrer', 'http-header-fields']).catch(() => ({}));
+          const path = typeof props?.path === 'string' ? props.path : '';
+          if (!path) return;
+          const hf = props?.['http-header-fields'];
+          previewSrcRef.current = {
+            path,
+            ua: typeof props?.['user-agent'] === 'string' ? props['user-agent'] : undefined,
+            ref: typeof props?.referrer === 'string' ? props.referrer : undefined,
+            headers: Array.isArray(hf) ? hf.map(String) : (typeof hf === 'string' && hf ? hf.split(',') : undefined),
+          };
+        }
+        const src = previewSrcRef.current;
+        const key = `${src.path}|${bucket}`;
+        const hit = previewCacheRef.current.get(key);
+        if (hit) { if (req === previewReqRef.current) setPreviewImg(hit); return; }
+        const img = await invoke<string>('seek_preview', {
+          path: src.path, t: bucket, userAgent: src.ua ?? null, referrer: src.ref ?? null, headers: src.headers ?? null,
+        });
+        if (previewCacheRef.current.size > 200) previewCacheRef.current.clear();
+        previewCacheRef.current.set(key, img);
+        if (req === previewReqRef.current) setPreviewImg(img);
+      } catch {
+        /* no preview for this source */
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [isHovering, isVod, isDragging, hoverPosition, duration]);
+  // Re-read mpv's path each time the pointer enters the bar (the file may have changed).
+  useEffect(() => { if (isHovering) { previewSrcRef.current = null; setPreviewImg(null); } }, [isHovering]);
+
   useEffect(() => {
     if (!currentProgram) {
       setProgress(0);
@@ -804,6 +849,7 @@ export function NowPlayingBar({
                           : (hoverPosition / (duration || 1)) * 100}%`
                       }}
                     >
+                      {isVod && previewImg && <img className="npb-seek-preview" src={previewImg} alt="" />}
                       {!isVod && !isCatchup && (timeshiftEnabled || timeshiftState?.nativeDash) && timeshiftState && timeshiftState.cachedDuration > 1 ? dvrClock(timeshiftState, hoverPosition) : formatTime(hoverPosition)}
                     </div>
                   )}
@@ -1317,6 +1363,7 @@ export function NowPlayingBar({
                         className="npb-time-tooltip"
                         style={{ left: `${(hoverPosition / duration) * 100}%` }}
                       >
+                        {isVod && previewImg && <img className="npb-seek-preview" src={previewImg} alt="" />}
                         {formatTime(hoverPosition)}
                       </div>
                     )}

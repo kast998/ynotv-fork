@@ -1868,6 +1868,114 @@ async fn youtube_resolve(url: String, cookies: Option<String>, quality: Option<u
     }
 }
 
+/// Pick a URL ffmpeg can open from an mpv path. yt-dlp hands mpv an EDL
+/// (`edl://...%len%url;...`) for DASH; take the first video-ish http segment.
+fn seek_preview_source(path: &str) -> Option<String> {
+    let p = path.trim();
+    if !p.starts_with("edl://") {
+        return Some(p.to_string());
+    }
+    let body = &p[6..];
+    let b = body.as_bytes();
+    let mut i = 0usize;
+    let mut urls: Vec<String> = Vec::new();
+    while i < b.len() {
+        if b[i] == b'%' {
+            let mut j = i + 1;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j < b.len() && b[j] == b'%' && j > i + 1 {
+                if let Ok(n) = body[i + 1..j].parse::<usize>() {
+                    let st = j + 1;
+                    let en = (st + n).min(body.len());
+                    if let Some(seg) = body.get(st..en) {
+                        if seg.starts_with("http") {
+                            urls.push(seg.to_string());
+                        }
+                    }
+                    i = en;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    // Prefer a segment that is not audio-only (googlevideo: mime=audio).
+    urls.iter()
+        .find(|u| !u.contains("mime=audio"))
+        .or_else(|| urls.first())
+        .cloned()
+}
+
+/// Grab one small frame at `t` seconds for the seek-bar hover preview.
+/// Returns a data:image/jpeg;base64 URL.
+#[tauri::command]
+async fn seek_preview(
+    app: tauri::AppHandle,
+    path: String,
+    t: f64,
+    user_agent: Option<String>,
+    referrer: Option<String>,
+    headers: Option<Vec<String>>,
+) -> Result<String, String> {
+    use base64::Engine as _;
+    let url = seek_preview_source(&path).ok_or_else(|| "no source".to_string())?;
+    let ffmpeg = crate::dvr::recorder::find_ffmpeg(&app).map_err(|e| format!("找不到 ffmpeg：{e}"))?;
+    let mut cmd = tokio::process::Command::new(&ffmpeg);
+    cmd.arg("-hide_banner").arg("-loglevel").arg("error").arg("-nostdin");
+    let is_net = url.starts_with("http");
+    if is_net {
+        if let Some(ua) = user_agent.as_deref().filter(|u| !u.trim().is_empty()) {
+            cmd.arg("-user_agent").arg(ua);
+        }
+        let mut hs: Vec<String> = headers.unwrap_or_default().into_iter().filter(|h| !h.trim().is_empty()).collect();
+        if let Some(r) = referrer.as_deref().filter(|r| !r.trim().is_empty()) {
+            hs.push(format!("Referer: {r}"));
+        }
+        if !hs.is_empty() {
+            cmd.arg("-headers").arg(format!("{}\r\n", hs.join("\r\n")));
+        }
+        cmd.arg("-rw_timeout").arg("10000000");
+    }
+    cmd.arg("-ss")
+        .arg(format!("{:.2}", t.max(0.0)))
+        .arg("-i")
+        .arg(&url)
+        .arg("-an")
+        .arg("-sn")
+        .arg("-dn")
+        .arg("-frames:v")
+        .arg("1")
+        .arg("-vf")
+        .arg("scale=320:-2")
+        .arg("-q:v")
+        .arg("6")
+        .arg("-f")
+        .arg("image2")
+        .arg("-c:v")
+        .arg("mjpeg")
+        .arg("pipe:1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x08000000);
+    }
+    let out = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output())
+        .await
+        .map_err(|_| "preview timeout".to_string())?
+        .map_err(|e| e.to_string())?;
+    if out.stdout.len() < 100 {
+        return Err("no frame".into());
+    }
+    Ok(format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&out.stdout)
+    ))
+}
+
 /// Download Chinese subtitles for a YouTube video: the uploader's own Chinese
 /// track when there is one, otherwise YouTube's machine translation of the
 /// captions (auto-translate). Returns the local .vtt path, or Err when the
@@ -7698,6 +7806,7 @@ pub fn run() {
             youtube_subscriptions,
             youtube_resolve,
             youtube_subtitles,
+            seek_preview,
             youtube_login_open,
             youtube_login_save,
             update_ytdlp,

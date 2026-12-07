@@ -1313,3 +1313,14 @@ html.modern-ui-v3 .now-playing-bar.clean-design::after,
   white-space: nowrap;
 }
 
+
+.npb-seek-preview {
+  display: block;
+  width: 192px;
+  max-width: 30vw;
+  height: auto;
+  border-radius: 4px;
+  margin: 2px auto 4px;
+  background: #000;
+  pointer-events: none;
+}

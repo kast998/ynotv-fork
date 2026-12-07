@@ -518,7 +518,7 @@ export function NowPlayingBar({
   const tsPreview = !isVod && !isCatchup && !!timeshiftEnabled && !timeshiftState?.nativeDash && !!timeshiftState && timeshiftState.cachedDuration > 1;
   useEffect(() => {
     if (!isHovering || isDragging || (!(isVod && duration > 0) && !tsPreview)) {
-      if (!isHovering) setPreviewImg(null);
+      if (!isHovering) { setPreviewImg(null); invoke('seek_preview_cancel').catch(() => {}); }
       return;
     }
     const bucket = Math.max(0, Math.round(hoverPosition / 5) * 5);
@@ -560,7 +560,7 @@ export function NowPlayingBar({
       } catch {
         /* no preview for this source */
       }
-    }, tsPreview ? 300 : 250);
+    }, 400);
     return () => clearTimeout(timer);
   }, [isHovering, isVod, isDragging, hoverPosition, duration, tsPreview]);
   // Re-read mpv's path each time the pointer enters the bar (the file may have changed).

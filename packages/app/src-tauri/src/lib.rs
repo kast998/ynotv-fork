@@ -1963,17 +1963,51 @@ async fn seek_preview(
     {
         cmd.creation_flags(0x08000000);
     }
-    let out = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output())
-        .await
-        .map_err(|_| "preview timeout".to_string())?
-        .map_err(|e| e.to_string())?;
-    if out.stdout.len() < 100 {
+    // Only one preview grab at a time, and a newer hover cancels an older one,
+    // so previews never pile up connections and starve playback.
+    let my_gen = SEEK_PREVIEW_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let _permit = SEEK_PREVIEW_LOCK.lock().await;
+    if SEEK_PREVIEW_GEN.load(std::sync::atomic::Ordering::SeqCst) != my_gen {
+        return Err("superseded".into());
+    }
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut stdout = child.stdout.take().ok_or_else(|| "no stdout".to_string())?;
+    let reader = tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf).await;
+        buf
+    });
+    let started = std::time::Instant::now();
+    loop {
+        if let Ok(Some(_)) = child.try_wait() {
+            break;
+        }
+        if SEEK_PREVIEW_GEN.load(std::sync::atomic::Ordering::SeqCst) != my_gen
+            || started.elapsed() > std::time::Duration::from_secs(12)
+        {
+            let _ = child.kill().await;
+            reader.abort();
+            return Err("superseded".into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let out_stdout = reader.await.unwrap_or_default();
+    if out_stdout.len() < 100 {
         return Err("no frame".into());
     }
     Ok(format!(
         "data:image/jpeg;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(&out.stdout)
+        base64::engine::general_purpose::STANDARD.encode(&out_stdout)
     ))
+}
+
+static SEEK_PREVIEW_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SEEK_PREVIEW_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Pointer left the seek bar: stop any preview grab still running.
+#[tauri::command]
+fn seek_preview_cancel() {
+    SEEK_PREVIEW_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
 static SEEK_PREVIEW_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -7855,6 +7889,7 @@ pub fn run() {
             youtube_subtitles,
             seek_preview,
             seek_preview_cache,
+            seek_preview_cancel,
             youtube_login_open,
             youtube_login_save,
             update_ytdlp,

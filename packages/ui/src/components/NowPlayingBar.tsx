@@ -516,6 +516,7 @@ export function NowPlayingBar({
   const previewSrcRef = useRef<{ path: string; ua?: string; ref?: string; headers?: string[] } | null>(null);
   const previewReqRef = useRef(0);
   const previewPauseUntilRef = useRef(0);
+  const seekWatchRef = useRef(0);
   const tsPreview = !isVod && !isCatchup && !!timeshiftEnabled && !timeshiftState?.nativeDash && !!timeshiftState && timeshiftState.cachedDuration > 1;
   useEffect(() => {
     if (!isHovering || isDragging || (!(isVod && duration > 0) && !tsPreview)) {
@@ -626,7 +627,25 @@ export function NowPlayingBar({
       if (!onSeek) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      onSeek(ratio * duration);
+      const target = ratio * duration;
+      onSeek(target);
+      // Watchdog: a far seek on a slow link can leave mpv stuck waiting on a dead
+      // request. If playback hasn't moved past the target in 7s, seek again (max 2x).
+      const seekId = ++seekWatchRef.current;
+      const check = (tries: number) => setTimeout(async () => {
+        if (seekId !== seekWatchRef.current) return;
+        try {
+          const p: any = await Bridge.getProperties(['time-pos', 'pause', 'paused-for-cache', 'cache-buffering-state']);
+          const pos = Number(p?.['time-pos']);
+          const buf = Number(p?.['cache-buffering-state'] ?? 0);
+          const stuck = !p?.pause && p?.['paused-for-cache'] === true && buf < 10 && !(pos > target + 1);
+          if (stuck && tries > 0) {
+            onSeek(target);
+            check(tries - 1);
+          }
+        } catch { /* ignore */ }
+      }, 7000);
+      check(2);
     } else if (isLiveCatchup && onCatchupSeek && channel) {
       const rect = e.currentTarget.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
